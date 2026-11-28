@@ -1,0 +1,38 @@
+# Independent Facial Recognition Data Gathering & Fine-Tuning Config
+
+shops:
+  C1:
+    env_prefix: "C1"
+    channels: ["301", "601","801"]   # Add/edit NVR channels (x01 = main stream, x02 = sub stream)
+  C2:
+    env_prefix: "C2"
+    channels: ["501", "601", "901", "1001"]
+  DIANA_BEACH:
+    env_prefix: "DIANA_BEACH"
+    channels: ["201", "301", "401", "601", "1001"]
+
+capture:
+  dataset_dir: "dataset"
+  fps_limit: 1.0               # Max frames/sec processed per camera
+  det_thresh: 0.65             # Minimum face detection confidence
+  min_face_size: 48            # Minimum face bbox width/height in pixels
+  match_threshold: 0.40        # Cosine similarity to group into same UUID (per shop+camera)
+  max_images_per_id: 200       # Cap images per UUID folder to avoid class imbalance
+  save_full_crop: false        # Also save unaligned bbox crop if true (112x112 aligned is always saved)
+
+training:
+  onnx_model_path: "~/.insightface/models/buffalo_s/w600k_mbf.onnx"
+  dataset_dir: "training_set"
+  output_dir: "finetuned_model"
+  output_onnx_path: "finetuned_model/w600k_mbf_finetuned.onnx"
+  min_images_per_class: 5      # Ignore UUID folders with fewer images than this
+  freeze_backbone: true        # true: only train ArcFace head (safe, keeps embedding space)
+                               # false: also fine-tune backbone (use lr ≤ 1e-5 to avoid forgetting)
+  epochs: 25
+  batch_size: 32
+  learning_rate: 0.0001
+  weight_decay: 0.0005
+  arcface_scale: 64.0
+  arcface_margin: 0.50
+  val_split: 0.15
+

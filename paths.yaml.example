@@ -1,0 +1,5 @@
+# Copy this file to paths.yaml and set your local paths
+employees_dir: "/path/to/employees"
+extract_default_video: "test/video/sample.mp4"
+test_default_video: "test/video/sample.mp4"
+

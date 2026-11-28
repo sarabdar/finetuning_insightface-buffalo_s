@@ -1,0 +1,14 @@
+insightface>=0.7.3
+onnxruntime-gpu>=1.17.0
+opencv-python>=4.9.0
+numpy>=1.26.0
+PyYAML>=6.0.1
+python-dotenv>=1.0.1
+torch>=2.2.0
+torchvision>=0.17.0
+onnx>=1.15.0
+onnx2torch>=1.5.13
+tqdm>=4.66.0
+faiss-gpu
+onnx 
+onnxscript

@@ -1,0 +1,13 @@
+paths.yaml
+
+venv
+__pycache__
+
+logs/
+test/
+
+face_embeddings/
+
+best_faces/
+
+.env
