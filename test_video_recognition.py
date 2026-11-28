@@ -29,7 +29,7 @@ from test_face_recognition import get_embedding, load_mapping
 
 def main():
     base_dir = Path(__file__).resolve().parent
-    with open(base_dir / "paths.yaml", "r") as f:
+    with open(base_dir / "configs/paths.yaml", "r") as f:
         _paths = yaml.safe_load(f) or {}
     default_model = base_dir / "finetuned_model" / "w600k_mbf_finetuned.onnx"
     default_faiss = base_dir / "face_embeddings" / "finetuned_faiss.index"

@@ -148,7 +148,7 @@ def main():
     logger = setup_logging(base_dir / "logs")
     load_dotenv(base_dir / ".env")
 
-    with open(base_dir / "config.yaml", "r") as f:
+    with open(base_dir / "configs/config.yaml", "r") as f:
         cfg = yaml.safe_load(f)
 
     cap_cfg = cfg["capture"]

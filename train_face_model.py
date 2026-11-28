@@ -89,7 +89,7 @@ class ArcFaceHead(nn.Module):
 
 def main():
     base_dir = Path(__file__).resolve().parent
-    with open(base_dir / "config.yaml", "r") as f:
+    with open(base_dir / "configs/config.yaml", "r") as f:
         cfg = yaml.safe_load(f)["training"]
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")

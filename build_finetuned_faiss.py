@@ -25,7 +25,7 @@ from insightface.utils import face_align
 
 
 BASE_DIR = Path(__file__).resolve().parent
-with open(BASE_DIR / "paths.yaml", "r") as f:
+with open(BASE_DIR / "configs/paths.yaml", "r") as f:
     _paths = yaml.safe_load(f) or {}
 
 EMPLOYEES_DIR = Path(_paths["employees_dir"]).expanduser()

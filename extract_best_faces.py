@@ -52,7 +52,7 @@ def score_face(crop_112: np.ndarray, face) -> tuple[float, float, float, float]:
 
 def main():
     base_dir = Path(__file__).resolve().parent
-    with open(base_dir / "paths.yaml", "r") as f:
+    with open(base_dir / "configs/paths.yaml", "r") as f:
         _paths = yaml.safe_load(f) or {}
     default_video = _paths.get("extract_default_video")
     parser = argparse.ArgumentParser(description="Extract the best faces from a video for embeddings.")
