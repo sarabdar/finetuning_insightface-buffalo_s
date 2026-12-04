@@ -144,7 +144,7 @@ def create_source_bin(index: int, uri: str):
 
 
 def main():
-    base_dir = Path(__file__).resolve().parent
+    base_dir = Path(__file__).resolve().parents[2]
     logger = setup_logging(base_dir / "logs")
     load_dotenv(base_dir / ".env")
 
@@ -180,7 +180,7 @@ def main():
 
     logger.info("Initializing InsightFace (buffalo_l) with CUDA...")
     app = FaceAnalysis(
-        name="buffalo_l",
+        name=str(Path("~/.insightface/models/buffalo_l").expanduser()),
         # NOTE: TensorrtExecutionProvider must NOT be used here — it conflicts with
         # DeepStream's own TRT context running in the same process (segfault).
         providers=["CUDAExecutionProvider", "CPUExecutionProvider"],

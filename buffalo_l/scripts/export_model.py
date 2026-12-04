@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Convert finetuned_model/best_backbone.pt -> w600k_mbf_finetuned.onnx and w600k_mbf_finetuned.engine.
+Convert finetuned_model/best_backbone.pt -> w600k_r50_finetuned.onnx and w600k_r50_finetuned.engine.
 """
 
 import shutil
@@ -13,11 +13,11 @@ from onnx2torch import convert
 
 
 def main():
-    base_dir = Path(__file__).resolve().parent
-    base_onnx = Path("~/.insightface/models/buffalo_s/w600k_mbf.onnx").expanduser()
-    ckpt_path = base_dir / "finetuned_model" / "best_backbone.pt"
-    onnx_out = base_dir / "finetuned_model" / "w600k_mbf_finetuned.onnx"
-    engine_out = base_dir / "finetuned_model" / "w600k_mbf_finetuned.engine"
+    base_dir = Path(__file__).resolve().parents[2]
+    base_onnx = Path("~/.insightface/models/buffalo_l/w600k_r50.onnx").expanduser()
+    ckpt_path = base_dir / "buffalo_l/finetuned_model" / "best_backbone.pt"
+    onnx_out = base_dir / "buffalo_l/finetuned_model" / "w600k_r50_finetuned.onnx"
+    engine_out = base_dir / "buffalo_l/finetuned_model" / "w600k_r50_finetuned.engine"
 
     if not ckpt_path.exists():
         raise FileNotFoundError(f"Checkpoint not found: {ckpt_path}")
@@ -71,8 +71,8 @@ def main():
         print("\ntrtExec not found on host PATH. Build the .engine inside the DeepStream container with:")
         print(
             f"docker run --rm --gpus all -v {base_dir}:/workspace daytime_pipeline:latest "
-            f"trtexec --onnx=/workspace/finetuned_model/w600k_mbf_finetuned.onnx "
-            f"--saveEngine=/workspace/finetuned_model/w600k_mbf_finetuned.engine "
+            f"trtexec --onnx=/workspace/buffalo_l/finetuned_model/w600k_r50_finetuned.onnx "
+            f"--saveEngine=/workspace/buffalo_l/finetuned_model/w600k_r50_finetuned.engine "
             f"--fp16 --minShapes=input.1:1x3x112x112 --optShapes=input.1:8x3x112x112 --maxShapes=input.1:32x3x112x112"
         )
 

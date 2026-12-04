@@ -49,9 +49,8 @@ def score_face(crop_112: np.ndarray, face) -> tuple[float, float, float, float]:
     )
     return float(total_score), det_score, sharpness, area
 
-
 def main():
-    base_dir = Path(__file__).resolve().parent
+    base_dir = Path(__file__).resolve().parents[1]
     with open(base_dir / "configs/paths.yaml", "r") as f:
         _paths = yaml.safe_load(f) or {}
     default_video = _paths.get("extract_default_video")
@@ -61,6 +60,7 @@ def main():
     parser.add_argument("--top-k",       type=int,  default=10,    help="Number of best faces to save (default: 10)")
     parser.add_argument("--skip-frames", type=int,  default=2,     help="Frames to skip between checks (default: 2)")
     parser.add_argument("--min-gap",     type=int,  default=10,    help="Minimum frame gap between selected faces (default: 10)")
+    parser.add_argument("--det-model",   type=str,  default="buffalo_s", help="InsightFace detection model pack (default: buffalo_s)")
     args = parser.parse_args()
 
     if not args.video.exists():
@@ -69,8 +69,9 @@ def main():
     out_dir = args.output_dir or (base_dir / "best_faces" / args.video.stem)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    det_model_path = str(Path(f"~/.insightface/models/{args.det_model}").expanduser())
     det_app = FaceAnalysis(
-        name="buffalo_s",
+        name=det_model_path,
         allowed_modules=["detection"],
         providers=["CUDAExecutionProvider", "CPUExecutionProvider"],
     )

@@ -146,7 +146,7 @@ def build_rtsp_url(prefix: str, channel: str) -> str | None:
 
 
 def main():
-    base_dir = Path(__file__).resolve().parent
+    base_dir = Path(__file__).resolve().parents[2]
     load_dotenv(base_dir / ".env")
 
     with open(base_dir / "configs/config.yaml", "r") as f:
@@ -162,7 +162,7 @@ def main():
 
     print("Initializing InsightFace (buffalo_s) on GPU...")
     app = FaceAnalysis(
-        name="buffalo_s",
+        name=str(Path("~/.insightface/models/buffalo_s").expanduser()),
         providers=["CUDAExecutionProvider", "CPUExecutionProvider"],
     )
     app.prepare(ctx_id=0, det_size=(640, 640), det_thresh=det_thresh)

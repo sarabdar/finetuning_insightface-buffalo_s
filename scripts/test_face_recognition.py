@@ -90,16 +90,17 @@ def get_embedding(
 # ---------------------------------------------------------------------------
 
 def main():
-    base_dir = Path(__file__).resolve().parent
-    default_model = base_dir / "finetuned_model" / "w600k_mbf_finetuned.onnx"
-    default_faiss = base_dir / "face_embeddings" / "finetuned_faiss.index"
-    default_db    = base_dir / "face_embeddings" / "finetuned_mapping.db"
+    base_dir = Path(__file__).resolve().parents[1]
+    default_model = base_dir / "buffalo_s/finetuned_model" / "w600k_mbf_finetuned.onnx"
+    default_faiss = base_dir / "buffalo_s/face_embeddings" / "finetuned_faiss.index"
+    default_db    = base_dir / "buffalo_s/face_embeddings" / "finetuned_mapping.db"
 
     parser = argparse.ArgumentParser(description="Test face recognition confidence against FAISS DB.")
     parser.add_argument("--model", type=Path, default=default_model, help="ONNX backbone model path")
     parser.add_argument("--faiss", type=Path, default=default_faiss, help="FAISS index path")
     parser.add_argument("--db",    type=Path, default=default_db,    help="SQLite mapping DB path")
     parser.add_argument("--top-k", type=int,  default=5,             help="Number of top results")
+    parser.add_argument("--top-m", type=int,  default=3,             help="Top M embeddings per employee to average (default: 3)")
     parser.add_argument(
         "--no-detect", action="store_true",
         help="Skip InsightFace detection; treat each image as an already-aligned 112x112 crop"
@@ -134,7 +135,7 @@ def main():
     if not args.no_detect:
         print("Loading InsightFace face detector...")
         det_app = FaceAnalysis(
-            name="buffalo_s",
+            name=str(Path("~/.insightface/models/buffalo_s").expanduser()),
             allowed_modules=["detection"],
             providers=["CUDAExecutionProvider", "CPUExecutionProvider"],
         )
@@ -160,8 +161,9 @@ def main():
                 face = max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
                 crop = face_align.norm_crop(img, landmark=face.kps, image_size=112)
             else:
-                print(f"  [WARN] No face detected in {img_path.name}; using full image resized to 112x112")
-                crop = img
+                print(f"\n=== {img_path.name} ===")
+                print(f"  [ERROR] No face detected in {img_path.name}; skipping comparison.")
+                continue
         else:
             crop = img
 
@@ -170,17 +172,24 @@ def main():
             print(f"  [WARN] Empty embedding for {img_path.name}")
             continue
 
-        search_k = min(index.ntotal, 50)
+        search_k = min(index.ntotal, 100)
         scores, faiss_ids = index.search(emb[np.newaxis, :], search_k)
 
-        # Deduplicate by name (keep highest score per person)
-        best_per_emp: dict[str, tuple[float, str, int]] = {}
+        # Group scores by person and average their top-M scores
+        scores_per_emp: dict[str, tuple[list[float], str, int]] = {}
         for score, fid in zip(scores[0], faiss_ids[0]):
             if fid < 0:
                 continue
             name, ptype = id_map.get(int(fid), (f"FAISS_ID_{fid}", "unknown"))
-            if name not in best_per_emp or float(score) > best_per_emp[name][0]:
-                best_per_emp[name] = (float(score), ptype, int(fid))
+            if name not in scores_per_emp:
+                scores_per_emp[name] = ([], ptype, int(fid))
+            scores_per_emp[name][0].append(float(score))
+
+        best_per_emp: dict[str, tuple[float, str, int]] = {}
+        for name, (emp_scores, ptype, fid) in scores_per_emp.items():
+            top_m_scores = sorted(emp_scores, reverse=True)[: args.top_m]
+            avg_score = sum(top_m_scores) / len(top_m_scores)
+            best_per_emp[name] = (avg_score, ptype, fid)
 
         top = sorted(best_per_emp.items(), key=lambda x: x[1][0], reverse=True)[: args.top_k]
 

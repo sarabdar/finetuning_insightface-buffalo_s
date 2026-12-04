@@ -1,0 +1,39 @@
+# Independent Facial Recognition Data Gathering & Fine-Tuning Config (buffalo_l)
+
+shops:
+  C1:
+    env_prefix: "C1"
+    channels: ["301", "601", "801"]   # Add/edit NVR channels (x01 = main stream, x02 = sub stream)
+  C2:
+    env_prefix: "C2"
+    channels: ["501", "601", "901", "1001"]
+  DIANA_BEACH:
+    env_prefix: "DIANA_BEACH"
+    channels: ["201", "301", "401", "601", "1001"]
+
+capture:
+  dataset_dir: "dataset"
+  fps_limit: 1.0               # Max frames/sec processed per camera
+  det_thresh: 0.65             # Minimum face detection confidence
+  min_face_size: 48            # Minimum face bbox width/height in pixels
+  match_threshold: 0.40        # Cosine similarity to group into same UUID (per shop+camera)
+  max_images_per_id: 200       # Cap images per UUID folder to avoid class imbalance
+  save_full_crop: false        # Also save unaligned bbox crop if true (112x112 aligned is always saved)
+
+training:
+  dataset_dir: "training_set"
+  onnx_model_path: "~/.insightface/models/buffalo_l/w600k_r50.onnx"
+  output_dir: "buffalo_l/finetuned_model"
+  output_onnx_path: "buffalo_l/finetuned_model/w600k_r50_finetuned.onnx"
+  min_images_per_class: 5      # Ignore UUID folders with fewer images than this
+  freeze_backbone: false       # Unfreeze backbone in Stage 2
+  stage1_epochs: 10            # Stage 1: warm up ArcFace head with frozen backbone
+  stage1_lr: 0.001             # Stage 1 learning rate
+  epochs: 40                   # Stage 2: end-to-end fine-tuning epochs
+  batch_size: 32
+  learning_rate: 0.00005       # Stage 2 learning rate (5e-5 for ResNet50)
+  weight_decay: 0.0005
+  arcface_scale: 64.0
+  arcface_margin: 0.50
+  val_split: 0.15
+

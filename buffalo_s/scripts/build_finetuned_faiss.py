@@ -24,13 +24,13 @@ from insightface.app import FaceAnalysis
 from insightface.utils import face_align
 
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parents[2]
 with open(BASE_DIR / "configs/paths.yaml", "r") as f:
     _paths = yaml.safe_load(f) or {}
 
 EMPLOYEES_DIR = Path(_paths["employees_dir"]).expanduser()
-FINETUNED_ONNX = BASE_DIR / "finetuned_model" / "w600k_mbf_finetuned.onnx"
-OUT_DIR = BASE_DIR / "face_embeddings"
+FINETUNED_ONNX = BASE_DIR / "buffalo_s/finetuned_model" / "w600k_mbf_finetuned.onnx"
+OUT_DIR = BASE_DIR / "buffalo_s/face_embeddings"
 INDEX_PATH = OUT_DIR / "finetuned_faiss.index"
 DB_PATH = OUT_DIR / "finetuned_mapping.db"
 EMBEDDING_DIM = 512
@@ -80,14 +80,17 @@ def main():
         str(FINETUNED_ONNX),
         providers=["CUDAExecutionProvider", "CPUExecutionProvider"],
     )
+    available = ort.get_available_providers()
+    providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if "CUDAExecutionProvider" in available else ["CPUExecutionProvider"]
+
     print(f"  ONNX providers: {sess.get_providers()}")
 
-    # InsightFace face detector (buffalo_s, detection only — we replace the embedder)
+    # InsightFace face detector — use full path to avoid resolving to project's buffalo_s/ directory
     print("Loading InsightFace face detector (buffalo_s)...")
     det_app = FaceAnalysis(
-        name="buffalo_s",
-        allowed_modules=["detection"],        # detection only, skip their embedder
-        providers=["CUDAExecutionProvider", "CPUExecutionProvider"],
+        name=str(Path("~/.insightface/models/buffalo_s").expanduser()),
+        allowed_modules=["detection"],
+        providers=providers,
     )
     det_app.prepare(ctx_id=0, det_size=(640, 640), det_thresh=0.4)
 
@@ -141,22 +144,17 @@ def main():
             print(f"  [SKIP] {name} — no embeddings extracted from {len(img_files)} image(s)")
             continue
 
-        # Average all per-photo embeddings into one representative vector per employee
-        mean_emb = np.mean(emp_embeddings, axis=0).astype(np.float32)
-        norm = np.linalg.norm(mean_emb)
-        if norm > 0:
-            mean_emb /= norm
-
-        faiss_id = index.ntotal
-        index.add(mean_emb[np.newaxis, :])
-        total_embs += 1
-
-        conn.execute(
-            "INSERT INTO faiss_mapping (faiss_id, name, phone_number, person_type) VALUES (?,?,?,?)",
-            (faiss_id, name, phone, ptype),
-        )
+        # Store every photo's embedding separately, all mapped to the same employee
+        for emb in emp_embeddings:
+            faiss_id = index.ntotal
+            index.add(emb[np.newaxis, :])
+            total_embs += 1
+            conn.execute(
+                "INSERT INTO faiss_mapping (faiss_id, name, phone_number, person_type) VALUES (?,?,?,?)",
+                (faiss_id, name, phone, ptype),
+            )
         conn.commit()
-        print(f"  [{faiss_id:3d}] {name:<30} | {len(emp_embeddings)} photo(s) → 1 embedding")
+        print(f"  {name:<30} | {len(emp_embeddings)} photo(s) → {len(emp_embeddings)} embedding(s)")
 
     faiss.write_index(index, str(INDEX_PATH))
     conn.close()

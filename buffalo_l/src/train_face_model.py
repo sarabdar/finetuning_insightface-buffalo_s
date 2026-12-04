@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Fine-tune InsightFace buffalo_s (w600k_mbf.onnx) using ArcFace on the gathered
+Fine-tune InsightFace buffalo_l (w600k_r50.onnx) using ArcFace on the gathered
 112x112 aligned face dataset, then export the updated backbone back to ONNX.
 """
 
+import logging
 import math
 from pathlib import Path
 
@@ -56,7 +57,7 @@ class FaceUUIDDataset(Dataset):
         else:
             img = torch.from_numpy(img).permute(2, 0, 1).float() / 255.0
 
-        # InsightFace w600k_mbf normalization: (pixel - 127.5) / 127.5 -> [-1, 1]
+        # InsightFace w600k_r50 normalization: (pixel - 127.5) / 127.5 -> [-1, 1]
         img = (img - 0.5) / 0.5
         return img, label
 
@@ -88,12 +89,24 @@ class ArcFaceHead(nn.Module):
 
 
 def main():
-    base_dir = Path(__file__).resolve().parent
-    with open(base_dir / "configs/config.yaml", "r") as f:
+    base_dir = Path(__file__).resolve().parents[2]
+    log_dir = base_dir / "buffalo_l" / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(message)s",
+        handlers=[
+            logging.FileHandler(log_dir / "train_face_model.log", mode="a"),
+            logging.StreamHandler(),
+        ],
+    )
+    log = logging.getLogger(__name__)
+
+    with open(base_dir / "configs/config_large.yaml", "r") as f:
         cfg = yaml.safe_load(f)["training"]
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Using device: {device}")
+    log.info(f"Using device: {device}")
 
     train_transform = transforms.Compose([
         transforms.ToPILImage(),
@@ -122,22 +135,9 @@ def main():
     train_loader = DataLoader(train_ds, batch_size=int(cfg["batch_size"]), shuffle=True, num_workers=4, pin_memory=True)
     val_loader = DataLoader(val_ds, batch_size=int(cfg["batch_size"]), shuffle=False, num_workers=2, pin_memory=True)
 
-    onnx_path = Path(cfg[\"onnx_model_path\"]).expanduser()
+    onnx_path = Path("~/.insightface/models/buffalo_l/w600k_r50.onnx").expanduser()
     print(f"Converting ONNX model to PyTorch: {onnx_path}")
     backbone = convert(str(onnx_path)).to(device)
-
-    # ── Freeze all backbone parameters to protect pre-trained representations ──
-    # Only the ArcFace head is trained so the backbone embedding space stays
-    # compatible with the existing FAISS index.  Set freeze_backbone=false in
-    # config.yaml to unfreeze (use a 10x lower LR when you do).
-    freeze_backbone = cfg.get("freeze_backbone", True)
-    for param in backbone.parameters():
-        param.requires_grad = not freeze_backbone
-
-    if freeze_backbone:
-        print("Backbone frozen — training ArcFace head only.")
-    else:
-        print(f"Backbone unfrozen — LR={cfg['learning_rate']} (keep this small, e.g. 1e-5).")
 
     head = ArcFaceHead(
         in_features=512,
@@ -146,55 +146,77 @@ def main():
         m=float(cfg["arcface_margin"]),
     ).to(device)
 
-    # Only pass parameters that require gradients to the optimizer
-    trainable = [p for p in list(backbone.parameters()) + list(head.parameters()) if p.requires_grad]
-    optimizer = torch.optim.AdamW(
-        trainable,
-        lr=float(cfg["learning_rate"]),
-        weight_decay=float(cfg["weight_decay"]),
-    )
-    epochs = int(cfg["epochs"])
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
     criterion = nn.CrossEntropyLoss()
-
     out_dir = base_dir / cfg["output_dir"]
     out_dir.mkdir(parents=True, exist_ok=True)
     best_val_loss = float("inf")
 
-    for epoch in range(1, epochs + 1):
-        backbone.train()
-        head.train()
-        train_loss = 0.0
+    def run_epochs(num_epochs: int, lr: float, stage_name: str, save_best: bool):
+        nonlocal best_val_loss
+        trainable = [p for p in list(backbone.parameters()) + list(head.parameters()) if p.requires_grad]
+        optimizer = torch.optim.AdamW(
+            trainable,
+            lr=lr,
+            weight_decay=float(cfg["weight_decay"]),
+        )
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=num_epochs)
 
-        for imgs, labels in tqdm(train_loader, desc=f"Epoch {epoch}/{epochs} [Train]", leave=False):
-            imgs, labels = imgs.to(device), labels.to(device)
-            optimizer.zero_grad()
-            emb = backbone(imgs)
-            logits = head(emb, labels)
-            loss = criterion(logits, labels)
-            loss.backward()
-            optimizer.step()
-            train_loss += loss.item() * imgs.size(0)
+        for epoch in range(1, num_epochs + 1):
+            backbone.train()
+            head.train()
+            train_loss = 0.0
 
-        scheduler.step()
-        train_loss /= len(train_ds)
-
-        backbone.eval()
-        head.eval()
-        val_loss = 0.0
-        with torch.no_grad():
-            for imgs, labels in val_loader:
+            for imgs, labels in tqdm(train_loader, desc=f"[{stage_name}] Epoch {epoch}/{num_epochs} [Train]", leave=False):
                 imgs, labels = imgs.to(device), labels.to(device)
+                optimizer.zero_grad()
                 emb = backbone(imgs)
                 logits = head(emb, labels)
-                val_loss += criterion(logits, labels).item() * imgs.size(0)
-        val_loss /= len(val_ds)
+                loss = criterion(logits, labels)
+                loss.backward()
+                optimizer.step()
+                train_loss += loss.item() * imgs.size(0)
 
-        print(f"Epoch {epoch:02d}/{epochs} | Train Loss: {train_loss:.4f} | Val Loss: {val_loss:.4f}")
+            scheduler.step()
+            train_loss /= len(train_ds)
 
-        if val_loss < best_val_loss:
-            best_val_loss = val_loss
-            torch.save(backbone.state_dict(), out_dir / "best_backbone.pt")
+            backbone.eval()
+            head.eval()
+            val_loss = 0.0
+            with torch.no_grad():
+                for imgs, labels in val_loader:
+                    imgs, labels = imgs.to(device), labels.to(device)
+                    emb = backbone(imgs)
+                    logits = head(emb, labels)
+                    val_loss += criterion(logits, labels).item() * imgs.size(0)
+            val_loss /= len(val_ds)
+
+            log.info(f"[{stage_name}] Epoch {epoch:02d}/{num_epochs} | Train Loss: {train_loss:.4f} | Val Loss: {val_loss:.4f}")
+
+            if save_best and val_loss < best_val_loss:
+                best_val_loss = val_loss
+                torch.save(backbone.state_dict(), out_dir / "best_backbone.pt")
+
+    # Stage 1: Warm up ArcFace head with frozen backbone
+    stage1_epochs = int(cfg.get("stage1_epochs", 0))
+    if stage1_epochs > 0:
+        for param in backbone.parameters():
+            param.requires_grad = False
+        stage1_lr = float(cfg.get("stage1_lr", 0.001))
+        print(f"Stage 1: Backbone frozen — warming up ArcFace head for {stage1_epochs} epochs (LR={stage1_lr}).")
+        run_epochs(stage1_epochs, stage1_lr, "Stage 1", save_best=False)
+
+    # Stage 2: Fine-tune (unfreeze backbone if freeze_backbone is false)
+    freeze_backbone = cfg.get("freeze_backbone", True)
+    for param in backbone.parameters():
+        param.requires_grad = not freeze_backbone
+
+    epochs = int(cfg["epochs"])
+    lr = float(cfg["learning_rate"])
+    if freeze_backbone:
+        print(f"Stage 2: Backbone frozen — training ArcFace head only for {epochs} epochs (LR={lr}).")
+    else:
+        print(f"Stage 2: Backbone unfrozen — fine-tuning end-to-end for {epochs} epochs (LR={lr}).")
+    run_epochs(epochs, lr, "Stage 2", save_best=True)
 
     # Export best backbone back to ONNX
     backbone.load_state_dict(torch.load(out_dir / "best_backbone.pt", map_location=device))

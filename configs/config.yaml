@@ -21,16 +21,17 @@ capture:
   save_full_crop: false        # Also save unaligned bbox crop if true (112x112 aligned is always saved)
 
 training:
-  onnx_model_path: "~/.insightface/models/buffalo_s/w600k_mbf.onnx"
   dataset_dir: "training_set"
-  output_dir: "finetuned_model"
-  output_onnx_path: "finetuned_model/w600k_mbf_finetuned.onnx"
+  onnx_model_path: "~/.insightface/models/buffalo_l/w600k_r50.onnx"
+  output_dir: "buffalo_l/finetuned_model"
+  output_onnx_path: "buffalo_l/finetuned_model/w600k_r50_finetuned.onnx"
   min_images_per_class: 5      # Ignore UUID folders with fewer images than this
-  freeze_backbone: true        # true: only train ArcFace head (safe, keeps embedding space)
-                               # false: also fine-tune backbone (use lr ≤ 1e-5 to avoid forgetting)
-  epochs: 25
+  freeze_backbone: false       # true: only train ArcFace head; false: unfreeze in Stage 2
+  stage1_epochs: 5             # Stage 1: warm up ArcFace head with frozen backbone (0 to skip)
+  stage1_lr: 0.001             # Stage 1 learning rate
+  epochs: 25                   # Stage 2: end-to-end fine-tuning epochs
   batch_size: 32
-  learning_rate: 0.0001
+  learning_rate: 0.00001
   weight_decay: 0.0005
   arcface_scale: 64.0
   arcface_margin: 0.50

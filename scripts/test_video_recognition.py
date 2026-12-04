@@ -28,7 +28,7 @@ from test_face_recognition import get_embedding, load_mapping
 
 
 def main():
-    base_dir = Path(__file__).resolve().parent
+    base_dir = Path(__file__).resolve().parents[1]
     with open(base_dir / "configs/paths.yaml", "r") as f:
         _paths = yaml.safe_load(f) or {}
     default_model = base_dir / "finetuned_model" / "w600k_mbf_finetuned.onnx"
@@ -44,6 +44,7 @@ def main():
     parser.add_argument("--skip-frames", type=int,  default=5,     help="Frames to skip between tests (default: 5 -> test every 6th)")
     parser.add_argument("--min-matches", type=int,  default=3,     help="Matches required to confirm employee (default: 3)")
     parser.add_argument("--threshold",   type=float, default=0.40, help="Minimum cosine similarity to count a match (default: 0.40)")
+    parser.add_argument("--top-m",       type=int,  default=3,     help="Top M embeddings per employee to average (default: 3)")
     args = parser.parse_args()
 
     if not args.video.exists():
@@ -71,7 +72,7 @@ def main():
     print(f"Stride: test every {args.skip_frames + 1} frame(s) | Confirm after {args.min_matches} matches")
 
     det_app = FaceAnalysis(
-        name="buffalo_s",
+        name=str(Path("~/.insightface/models/buffalo_s").expanduser()),
         allowed_modules=["detection"],
         providers=["CUDAExecutionProvider", "CPUExecutionProvider"],
     )
@@ -114,13 +115,26 @@ def main():
                 if emb is None:
                     continue
 
-                scores, faiss_ids = index.search(emb[np.newaxis, :], 1)
-                score = float(scores[0][0])
-                fid = int(faiss_ids[0][0])
-                if fid < 0 or score < args.threshold:
+                search_k = min(index.ntotal, 50)
+                scores, faiss_ids = index.search(emb[np.newaxis, :], search_k)
+                scores_per_emp: dict[str, list[float]] = defaultdict(list)
+                for s, fid in zip(scores[0], faiss_ids[0]):
+                    if int(fid) < 0:
+                        continue
+                    emp_name, _ = id_map.get(int(fid), (f"FAISS_ID_{fid}", "unknown"))
+                    scores_per_emp[emp_name].append(float(s))
+
+                if not scores_per_emp:
+                    continue
+                name, emp_scores = max(
+                    scores_per_emp.items(),
+                    key=lambda kv: sum(sorted(kv[1], reverse=True)[: args.top_m]) / min(len(kv[1]), args.top_m),
+                )
+                top_m_scores = sorted(emp_scores, reverse=True)[: args.top_m]
+                score = sum(top_m_scores) / len(top_m_scores)
+                if score < args.threshold:
                     continue
 
-                name, _ = id_map.get(fid, (f"FAISS_ID_{fid}", "unknown"))
                 match_history[name].append((frame_idx, score))
                 print(f"[Frame {frame_idx:5d}] Face #{face_i + 1}: {name:<25} | confidence: {score * 100:.2f}%")
 

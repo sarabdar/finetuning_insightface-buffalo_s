@@ -14,3 +14,12 @@ best_faces/
 
 
 employees
+
+training_set/
+
+
+# Fine-tuned model weights
+buffalo_l/finetuned_model/*.pt
+buffalo_l/finetuned_model/*.onnx
+buffalo_s/finetuned_model/w600k_mbf_finetuned.onnx
+buffalo_s/finetuned_model/best_backbone.pt
